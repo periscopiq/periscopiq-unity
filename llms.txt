@@ -8,5 +8,4 @@
 
 ## Specification
 
-- [SDK spec](https://github.com/sioakim/periscopiq.com/blob/main/docs/sdk/spec.md): binding cross-SDK behavior
-- [Privacy spec](https://github.com/sioakim/periscopiq.com/blob/main/docs/privacy/spec.md): binding privacy guarantees
+- [Documentation](https://docs.periscopiq.com): SDK spec (binding cross-SDK behavior) and privacy spec (binding privacy guarantees)

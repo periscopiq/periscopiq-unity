@@ -1,5 +1,5 @@
 {
-  "$comment": "Input for scripts/generate-sdk-agent-guide.mjs. Do not edit generated AGENTS.md or llms.txt.",
+  "$comment": "Input for the AGENTS.md / llms.txt generator in the PeriscopIQ monorepo.",
   "sdk": "unity",
   "title": "PeriscopIQ Unity SDK (com.periscopiq.unity)",
   "platform": "Unity / C#",
@@ -8,7 +8,7 @@
   "language": "csharp",
   "privacyModes": ["zero_id"],
   "install": {
-    "commands": ["Unity Package Manager: add package from disk at sdks/unity/package.json"],
+    "commands": ["Unity Package Manager: add package from git URL https://github.com/periscopiq/periscopiq-unity.git"],
     "notes": [
       "Use an owner-provided app ID and write-only key; never put real credentials in source control.",
       "The portable .NET tests require no Unity editor or network access.",

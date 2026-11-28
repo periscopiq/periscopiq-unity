@@ -1,0 +1,20 @@
+# .NET build output (portable conformance tests)
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+TestResults/
+
+# Unity (if this package is opened inside a project)
+[Ll]ibrary/
+[Tt]emp/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+*.csproj.user
+
+# OS
+.DS_Store
+Thumbs.db

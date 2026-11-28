@@ -5,13 +5,36 @@
   "description": "Zero-ID product analytics SDK for Unity.",
   "unity": "2022.3",
   "license": "MIT",
+  "documentationUrl": "https://docs.periscopiq.com",
+  "licensesUrl": "https://github.com/periscopiq/periscopiq-unity/blob/main/LICENSE",
+  "homepage": "https://github.com/periscopiq/periscopiq-unity",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/periscopiq/periscopiq-unity.git"
+  },
+  "bugs": {
+    "url": "https://github.com/periscopiq/periscopiq-unity/issues"
+  },
   "files": [
     "Runtime",
+    "Runtime.meta",
     "Samples~",
     "README.md",
+    "README.md.meta",
     "LICENSE",
+    "LICENSE.meta",
     "AGENTS.md",
-    "llms.txt"
+    "AGENTS.md.meta",
+    "llms.txt",
+    "llms.txt.meta",
+    "package.json.meta"
+  ],
+  "samples": [
+    {
+      "displayName": "Basic",
+      "description": "Scene that sends static level, progression and funnel events in the debug environment.",
+      "path": "Samples~/Basic"
+    }
   ],
   "author": {
     "name": "PeriscopIQ"

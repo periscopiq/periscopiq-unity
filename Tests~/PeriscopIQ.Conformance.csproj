@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Runtime/PeriscopIQ.cs" Link="PeriscopIQ.cs" />
-    <None Include="../../../packages/conformance/scenarios.json" Link="scenarios.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="conformance/scenarios.json" Link="scenarios.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Runtime/PeriscopIQ.cs" Link="runtime-source.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
