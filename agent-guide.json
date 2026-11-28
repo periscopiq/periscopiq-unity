@@ -1,0 +1,48 @@
+{
+  "$comment": "Input for scripts/generate-sdk-agent-guide.mjs. Do not edit generated AGENTS.md or llms.txt.",
+  "sdk": "unity",
+  "title": "PeriscopIQ Unity SDK (com.periscopiq.unity)",
+  "platform": "Unity / C#",
+  "package": "com.periscopiq.unity",
+  "summary": "Zero-ID Unity analytics client with bounded volatile batching and static game progression helpers.",
+  "language": "csharp",
+  "privacyModes": ["zero_id"],
+  "install": {
+    "commands": ["Unity Package Manager: add package from disk at sdks/unity/package.json"],
+    "notes": [
+      "Use an owner-provided app ID and write-only key; never put real credentials in source control.",
+      "The portable .NET tests require no Unity editor or network access.",
+      "The SDK has no durable event, session, identifier or opt-out storage."
+    ]
+  },
+  "configure": {
+    "function": "PeriscopIQ constructor",
+    "snippet": "using PeriscopIQ.Unity;\n\nvar analytics = new PeriscopIQ(new AnalyticsOptions {\n    AppId = \"app_YOUR_APP_ID\",\n    IngestKey = \"YOUR_PUBLIC_INGEST_KEY\",\n    AppVersion = \"1.0.0\",\n    Platform = \"other\",\n    OsMajor = 0,\n    DeviceClass = \"desktop\",\n    Locale = \"en-US\",\n    Environment = \"debug\"\n});",
+    "options": [
+      ["AppId", "Required. App ID supplied by the app owner."],
+      ["IngestKey", "Required. Write-only key supplied by the app owner."],
+      ["AppVersion", "Required. Semantic app version."],
+      ["Platform", "Required coarse wire-schema platform value supplied by the app."],
+      ["OsMajor", "Coarse OS major version only; use 0 when unavailable."],
+      ["DeviceClass", "Required coarse schema device class."],
+      ["Locale", "Required BCP 47 locale."],
+      ["FlushIntervalSeconds", "Optional flush interval from 1 to 600 seconds; defaults to 30."],
+      ["Environment", "`production` (default), `testflight` or `debug`."]
+    ],
+    "notes": [
+      "Call FlushAsync on application background and dispose the client at teardown.",
+      "Set Debug to capture without sending; use environment debug for staging traffic."
+    ]
+  },
+  "methods": ["view", "feature", "event", "value", "info", "flush", "optOut", "optIn"],
+  "extras": [
+    "LevelView emits a static view name, Progression emits a feature, and FunnelStep emits a static funnel event.",
+    "Do not derive event names from player IDs, level instance IDs or runtime-generated text."
+  ],
+  "exampleCode": "analytics.LevelView(\"game.level.one\");\nanalytics.Progression(\"tutorial.completed\");\nanalytics.FunnelStep(\"onboarding\", \"complete\");\nawait analytics.FlushAsync();",
+  "examplePlan": {
+    "description": "A Unity game with static level and progression events.",
+    "setup": "var analytics = new PeriscopIQ(options);",
+    "events": []
+  }
+}

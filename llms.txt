@@ -1,0 +1,12 @@
+# PeriscopIQ Unity SDK (com.periscopiq.unity)
+
+> Zero-ID Unity analytics client with bounded volatile batching and static game progression helpers. Coding agents: read AGENTS.md before instrumenting an app.
+
+## Agent guide
+
+- [AGENTS.md](AGENTS.md): install, configure, naming rules, forbidden data, Zero-ID versus Cohort, and Live Tail verification
+
+## Specification
+
+- [SDK spec](https://github.com/sioakim/periscopiq.com/blob/main/docs/sdk/spec.md): binding cross-SDK behavior
+- [Privacy spec](https://github.com/sioakim/periscopiq.com/blob/main/docs/privacy/spec.md): binding privacy guarantees
