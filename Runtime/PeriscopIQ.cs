@@ -16,7 +16,7 @@ namespace PeriscopIQ.Unity
         public string Platform { get; set; }
         public int OsMajor { get; set; }
         public string DeviceClass { get; set; }
-        public string Locale { get; set; }
+        public string Locale { get; set; } = GetDefaultLocale();
         public string Endpoint { get; set; } = "https://ingest.periscopiq.com/v1/ingest";
         public string Environment { get; set; } = "production";
         public int BatchSize { get; set; } = 25;
@@ -26,6 +26,12 @@ namespace PeriscopIQ.Unity
         public Func<AnalyticsRequest, Task<AnalyticsResponse>> Transport { get; set; }
         public Func<int, Task> Delay { get; set; }
         public Func<double> Random { get; set; }
+
+        private static string GetDefaultLocale()
+        {
+            var locale = CultureInfo.CurrentCulture.Name;
+            return string.IsNullOrEmpty(locale) ? "und" : locale;
+        }
     }
 
     public sealed class AnalyticsRequest
@@ -369,6 +375,10 @@ namespace PeriscopIQ.Unity
             if (parts.Length > 1 &&
                 System.Text.RegularExpressions.Regex.IsMatch(parts[1], "^[A-Za-z]{2}$"))
                 return language + "-" + parts[1].ToUpperInvariant();
+            if (parts.Length > 2 &&
+                System.Text.RegularExpressions.Regex.IsMatch(parts[1], "^[A-Za-z]{4}$") &&
+                System.Text.RegularExpressions.Regex.IsMatch(parts[2], "^[A-Za-z]{2}$"))
+                return language + "-" + parts[2].ToUpperInvariant();
             return language;
         }
 

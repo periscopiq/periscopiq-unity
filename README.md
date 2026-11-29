@@ -58,6 +58,18 @@ rules, limits and forbidden data.
 A sample scene is available under *Samples* in the Package Manager (`Samples~/Basic`). Replace the
 inspector placeholders with your own staging credentials locally; do not commit them.
 
+## Draft store disclosures
+
+Draft wording for this SDK's contribution only; pending legal review. Apps must assess and disclose
+their complete data practices.
+
+- **Apple:** Product Interaction (Diagnostics only when enabled); Not Linked; not used for tracking;
+  no App Tracking Transparency (ATT) prompt.
+- **Google Play:** App activity → App interactions (Diagnostics when enabled); collected, not shared.
+
+See [Apple privacy labels](https://docs.periscopiq.com/privacy/privacy-labels/) and
+[Google Play data safety](https://docs.periscopiq.com/privacy/google-play-data-safety/).
+
 ## Development
 
 The portable conformance tests run on plain .NET (SDK 11) without the Unity editor or network:
