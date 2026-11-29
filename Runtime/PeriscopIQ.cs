@@ -72,6 +72,7 @@ namespace PeriscopIQ.Unity
         private bool stopped;
         private bool disposed;
         private Task flushTask;
+        private InFlightBatch inFlight;
         private readonly CancellationTokenSource periodicCancellation = new CancellationTokenSource();
         private Task periodicFlush;
 
@@ -162,38 +163,65 @@ namespace PeriscopIQ.Unity
             }
         }
 
+        private sealed class InFlightBatch
+        {
+            public int Count;
+            public string Payload;
+            public string Key;
+        }
+
         private async Task FlushBatches(CancellationToken cancellationToken)
         {
             while (true)
             {
-                List<Dictionary<string, object>> batchEvents;
-                string payload;
+                List<Dictionary<string, object>> batchEvents = null;
+                string payload = null;
+                string key = null;
                 lock (sync)
                 {
                     if (events.Count == 0 || optedOut || stopped || disposed) return;
-                    var batchCount = Math.Min(Math.Min(events.Count, options.BatchSize), MaxEvents);
-                    batchEvents = events.GetRange(0, batchCount);
-                    payload = CreatePayload(batchEvents);
+                    if (inFlight != null && inFlight.Count <= events.Count)
+                    {
+                        batchEvents = events.GetRange(0, inFlight.Count);
+                        payload = inFlight.Payload;
+                        key = inFlight.Key;
+                    }
+                    else
+                    {
+                        inFlight = null;
+                        var batchCount = Math.Min(Math.Min(events.Count, options.BatchSize), MaxEvents);
+                        batchEvents = events.GetRange(0, batchCount);
+                        payload = CreatePayload(batchEvents);
+                    }
                 }
 
-                var count = batchEvents.Count;
-                while (count > 1 && Encoding.UTF8.GetByteCount(payload) > MaxBatchBytes)
+                if (key == null)
                 {
-                    count--;
-                    batchEvents = batchEvents.GetRange(0, count);
-                    payload = CreatePayload(batchEvents);
-                }
-                if (Encoding.UTF8.GetByteCount(payload) > MaxBatchBytes)
-                {
+                    var count = batchEvents.Count;
+                    while (count > 1 && Encoding.UTF8.GetByteCount(payload) > MaxBatchBytes)
+                    {
+                        count--;
+                        batchEvents = batchEvents.GetRange(0, count);
+                        payload = CreatePayload(batchEvents);
+                    }
+                    if (Encoding.UTF8.GetByteCount(payload) > MaxBatchBytes)
+                    {
+                        lock (sync)
+                        {
+                            RemoveBatch(batchEvents);
+                        }
+                        Report("event too large");
+                        continue;
+                    }
+
+                    key = Guid.NewGuid().ToString();
                     lock (sync)
                     {
-                        RemoveBatch(batchEvents);
+                        if (optedOut || stopped || disposed) return;
+                        inFlight = new InFlightBatch { Count = batchEvents.Count, Payload = payload, Key = key };
                     }
-                    Report("event too large");
-                    continue;
                 }
 
-                var key = Guid.NewGuid().ToString();
                 var batch = new AnalyticsRequest { Url = options.Endpoint, Method = "POST", IdempotencyKey = key, Body = payload };
                 var completed = false;
                 for (var attempt = 1; attempt <= MaxAttempts; attempt++)
@@ -235,6 +263,7 @@ namespace PeriscopIQ.Unity
                         {
                             stopped = true;
                             events.Clear();
+                            inFlight = null;
                         }
                         Report("bad key");
                         completed = true;
@@ -257,6 +286,7 @@ namespace PeriscopIQ.Unity
                     lock (sync)
                     {
                         RemoveBatch(batchEvents);
+                        inFlight = null;
                     }
                 }
                 else
@@ -272,6 +302,7 @@ namespace PeriscopIQ.Unity
             {
                 optedOut = true;
                 events.Clear();
+                inFlight = null;
             }
         }
 
@@ -290,6 +321,7 @@ namespace PeriscopIQ.Unity
                 if (disposed) return;
                 disposed = true;
                 events.Clear();
+                inFlight = null;
             }
             periodicCancellation.Cancel();
             if (periodicFlush.IsCompleted)
