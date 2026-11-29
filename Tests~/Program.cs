@@ -78,6 +78,30 @@ Require(sent[0].Body == sent[1].Body, "retry must reuse the exact body");
 Require(sent[0].IdempotencyKey == sent[1].IdempotencyKey, "retry must reuse its key");
 Require(waits.SequenceEqual(new[] { 2000 }), "429 must honor Retry-After");
 
+var cancelSent = new List<AnalyticsRequest>();
+var cancelGate = new TaskCompletionSource<AnalyticsResponse>();
+using var cancelSource = new CancellationTokenSource();
+using (var cancelClient = new AnalyticsClient(Options(
+    transport: async request =>
+    {
+        cancelSent.Add(request);
+        if (cancelSent.Count == 1) return await cancelGate.Task;
+        return new AnalyticsResponse { Status = 202 };
+    })))
+{
+    cancelClient.Event("game.cancelled");
+    var cancelled = cancelClient.FlushAsync(cancelSource.Token);
+    cancelSource.Cancel();
+    cancelGate.SetException(new OperationCanceledException(cancelSource.Token));
+    var cancelFlushed = false;
+    try { await cancelled; } catch (OperationCanceledException) { cancelFlushed = true; }
+    Require(cancelFlushed, "caller cancellation must propagate");
+    await cancelClient.FlushAsync();
+}
+Require(cancelSent.Count == 2, "flush after cancellation must resend the batch");
+Require(cancelSent[0].IdempotencyKey == cancelSent[1].IdempotencyKey, "cancelled send must reuse its key");
+Require(cancelSent[0].Body == cancelSent[1].Body, "cancelled send must reuse the exact body");
+
 using var json = JsonDocument.Parse(sent[0].Body);
 var root = json.RootElement;
 Require(root.GetProperty("privacyMode").GetString() == "zero_id", "mode must be Zero-ID");
