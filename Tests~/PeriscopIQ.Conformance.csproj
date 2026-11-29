@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Runtime/PeriscopIQ.cs" Link="PeriscopIQ.cs" />
+    <None Include="conformance/scenarios.json" Link="scenarios.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Runtime/PeriscopIQ.cs" Link="runtime-source.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
