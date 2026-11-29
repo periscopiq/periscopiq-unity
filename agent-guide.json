@@ -25,13 +25,13 @@
       ["Platform", "Required coarse wire-schema platform value supplied by the app."],
       ["OsMajor", "Coarse OS major version only; use 0 when unavailable."],
       ["DeviceClass", "Required coarse schema device class."],
-      ["Locale", "Required BCP 47 locale."],
+      ["Locale", "Optional BCP 47 locale; a valid ISO 3166-1 alpha-2 region is retained, including after a script subtag. Omitted when unavailable so the server can use Cloudflare cf.country. Defaults to the current culture."],
       ["FlushIntervalSeconds", "Optional flush interval from 1 to 600 seconds; defaults to 30."],
       ["Environment", "`production` (default), `testflight` or `debug`."]
     ],
     "notes": [
       "Call FlushAsync on application background and dispose the client at teardown.",
-      "Set Debug to capture without sending; use environment debug for staging traffic."
+      "Set Debug to suppress network sends and enable diagnostics; use environment debug for staging traffic."
     ]
   },
   "methods": ["view", "feature", "event", "value", "info", "flush", "optOut", "optIn"],

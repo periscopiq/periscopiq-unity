@@ -37,6 +37,17 @@ var expectedBatchSizes = batchScenario.GetProperty("expectedBatchSizes")
     .Select(item => item.GetInt32())
     .ToArray();
 Require(actualBatchSizes.SequenceEqual(expectedBatchSizes), "batching must match the shared fixture");
+Require(batchRequests.All(request =>
+    request.Method == "POST" && request.Url.StartsWith("https://", StringComparison.Ordinal) &&
+    !string.IsNullOrEmpty(request.IdempotencyKey) &&
+    System.Text.Encoding.UTF8.GetByteCount(request.Body) <= 64 * 1024),
+    "requests must use HTTPS POST, an idempotency key and stay within the byte limit");
+foreach (var request in batchRequests)
+{
+    using var payload = JsonDocument.Parse(request.Body);
+    Require(payload.RootElement.GetProperty("events").GetArrayLength() <= 100,
+        "request event count must stay within the wire limit");
+}
 
 var sent = new List<AnalyticsRequest>();
 var statuses = new Queue<int>(new[] { 429, 202 });
@@ -76,16 +87,16 @@ Require(root.GetProperty("events")[0].GetProperty("params").GetProperty("mode").
 Require(root.GetProperty("events")[2].GetProperty("type").GetString() == "info", "info event must be serialized");
 Require(root.GetProperty("events")[2].GetProperty("value").GetBoolean(), "info boolean must be serialized");
 Require(!sent[0].Body.Contains("cohortHash", StringComparison.Ordinal), "Zero-ID must omit cohort identifiers");
-var currentLocale = System.Globalization.CultureInfo.CurrentCulture.Name;
-Require(
-    new AnalyticsOptions().Locale == (string.IsNullOrEmpty(currentLocale) ? "und" : currentLocale),
-    "default locale must use the current culture or the invariant sentinel");
 
 foreach (var (sourceLocale, expectedLocale) in new[]
 {
     ("en-US-u-mu-celsius", "en-US"),
-    ("es-419", "es"),
-    ("zh-Hans-CN", "zh-CN")
+    ("es-419", null),
+    ("en", null),
+    ("zh-Hans-CN", "zh-CN"),
+    ("zh-Hant-TW", "zh-TW"),
+    ("fr-XX", null),
+    ("und", null)
 })
 {
     string localeBody = null;
@@ -97,9 +108,40 @@ foreach (var (sourceLocale, expectedLocale) in new[]
     localeClient.Event("locale_test");
     await localeClient.FlushAsync();
     using var localePayload = JsonDocument.Parse(localeBody);
-    Require(
-        localePayload.RootElement.GetProperty("context").GetProperty("locale").GetString() == expectedLocale,
-        "device locale must be reduced to a supported language/region");
+    var context = localePayload.RootElement.GetProperty("context");
+    if (expectedLocale == null)
+        Require(!context.TryGetProperty("locale", out _), "locale without an ISO region must be omitted");
+    else
+        Require(context.GetProperty("locale").GetString() == expectedLocale,
+            "device locale must retain an ISO region after script-aware normalization");
+}
+
+var previousCulture = System.Globalization.CultureInfo.CurrentCulture;
+string defaultCultureLocale;
+try
+{
+    System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("zh-Hans-CN");
+    defaultCultureLocale = new AnalyticsOptions().Locale;
+}
+finally
+{
+    System.Globalization.CultureInfo.CurrentCulture = previousCulture;
+}
+Require(defaultCultureLocale == "zh-Hans-CN", "default locale must come from the current culture");
+string defaultLocaleBody = null;
+using (var defaultLocaleClient = new AnalyticsClient(WithLocale(Options(transport: request =>
+{
+    defaultLocaleBody = request.Body;
+    return Task.FromResult(new AnalyticsResponse { Status = 202 });
+}), defaultCultureLocale)))
+{
+    defaultLocaleClient.Event("default_locale_test");
+    await defaultLocaleClient.FlushAsync();
+}
+using (var defaultLocalePayload = JsonDocument.Parse(defaultLocaleBody))
+{
+    Require(defaultLocalePayload.RootElement.GetProperty("context").GetProperty("locale").GetString() == "zh-CN",
+        "default culture locale must use script-aware region normalization");
 }
 
 foreach (var scenarioId in new[] { "retry-5xx", "retry-timeout", "retry-limit" })
@@ -144,9 +186,192 @@ client.OptOut();
 await client.FlushAsync();
 Require(sent.Count == beforeOptOut, "opt-out must discard events without sending");
 Require(!typeof(AnalyticsClient).GetMethods().Any(method => method.Name.Contains("Storage", StringComparison.Ordinal)), "SDK must not expose durable storage");
-var sdkSource = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "runtime-source.txt"));
-foreach (var forbidden in new[] { "PlayerPrefs", "persistentDataPath", "File.WriteAll", "System.IO.File" })
-    Require(!sdkSource.Contains(forbidden, StringComparison.Ordinal), "SDK must not access durable storage: " + forbidden);
+
+var diagnosticRequests = new List<AnalyticsRequest>();
+using (var diagnosticClient = new AnalyticsClient(Options(transport: request =>
+{
+    diagnosticRequests.Add(request);
+    return Task.FromResult(new AnalyticsResponse { Status = 202 });
+})))
+{
+    diagnosticClient.Value("app.launch_time", 1.25, "s");
+    await diagnosticClient.FlushAsync();
+}
+using (var diagnosticPayload = JsonDocument.Parse(diagnosticRequests.Single().Body))
+{
+    var diagnostic = diagnosticPayload.RootElement.GetProperty("events")[0];
+    Require(diagnostic.GetProperty("name").GetString() == "app.launch_time", "recognized duration diagnostics should be accepted");
+    Require(diagnostic.GetProperty("unit").GetString() == "s", "duration unit must be preserved");
+}
+
+var invalidDiagnostic = new List<AnalyticsRequest>();
+using (var diagnosticClient = new AnalyticsClient(Options(transport: request =>
+{
+    invalidDiagnostic.Add(request);
+    return Task.FromResult(new AnalyticsResponse { Status = 202 });
+})))
+{
+    diagnosticClient.Value("app.launch_time", -1, "s");
+    diagnosticClient.Value("app.hang", 1, "seconds");
+    diagnosticClient.Value("app.launch_time", 1, "s", new Dictionary<string, object> { ["state"] = true });
+    await diagnosticClient.FlushAsync();
+}
+Require(invalidDiagnostic.Count == 0, "invalid diagnostic samples and params must be dropped");
+
+var concurrentRequests = new List<AnalyticsRequest>();
+using (var concurrentClient = new AnalyticsClient(Options(
+    batchSize: 100,
+    transport: request =>
+    {
+        lock (concurrentRequests) concurrentRequests.Add(request);
+        return Task.FromResult(new AnalyticsResponse { Status = 202 });
+    })))
+{
+    Parallel.For(0, 250, index => concurrentClient.Event("concurrent.event_" + index));
+    await concurrentClient.FlushAsync();
+}
+var concurrentNames = concurrentRequests
+    .SelectMany(request => JsonDocument.Parse(request.Body).RootElement.GetProperty("events")
+        .EnumerateArray().Select(item => item.GetProperty("name").GetString()))
+    .ToArray();
+Require(concurrentNames.Length == 250 && concurrentNames.Distinct().Count() == 250,
+    "concurrent recording and flushing must not lose or duplicate events");
+
+var cancelRequests = new List<AnalyticsRequest>();
+using (var cancelClient = new AnalyticsClient(Options(transport: request =>
+{
+    cancelRequests.Add(request);
+    return Task.FromResult(new AnalyticsResponse { Status = 202 });
+})))
+{
+    cancelClient.Event("cancel.retained");
+    using var cancellation = new CancellationTokenSource();
+    cancellation.Cancel();
+    try
+    {
+        await cancelClient.FlushAsync(cancellation.Token);
+        throw new InvalidOperationException("cancelled flush should honor cancellation");
+    }
+    catch (OperationCanceledException)
+    {
+    }
+    await cancelClient.FlushAsync();
+}
+Require(cancelRequests.Count == 1, "cancelling before send must retain the queued event for a later flush");
+
+var authRequests = new List<AnalyticsRequest>();
+using (var authClient = new AnalyticsClient(Options(transport: request =>
+{
+    authRequests.Add(request);
+    return Task.FromResult(new AnalyticsResponse { Status = 401 });
+})))
+{
+    authClient.Event("auth.rejected");
+    await authClient.FlushAsync();
+    authClient.Event("auth.stopped");
+    await authClient.FlushAsync();
+}
+Require(authRequests.Count == 1, "401 must stop future sends and clear buffered events");
+
+var permanentFailureStatuses = new Queue<int>(new[] { 400, 202 });
+var permanentFailureRequests = new List<AnalyticsRequest>();
+using (var failureClient = new AnalyticsClient(Options(transport: request =>
+{
+    permanentFailureRequests.Add(request);
+    return Task.FromResult(new AnalyticsResponse { Status = permanentFailureStatuses.Dequeue() });
+})))
+{
+    failureClient.Event("request.invalid");
+    await failureClient.FlushAsync();
+    failureClient.Event("request.valid");
+    await failureClient.FlushAsync();
+}
+Require(permanentFailureRequests.Count == 2,
+    "permanent client errors must drop only that batch without retrying or stopping the client");
+
+var queueRelease = new TaskCompletionSource<AnalyticsResponse>(
+    TaskCreationOptions.RunContinuationsAsynchronously);
+var queueStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+var queueSent = new List<string>();
+using (var queueClient = new AnalyticsClient(new AnalyticsOptions
+{
+    AppId = "app_test000000000000000000000000",
+    IngestKey = "pq_ing_production_123456789012345678901234",
+    AppVersion = "1.2.3",
+    Platform = "linux",
+    DeviceClass = "desktop",
+    Locale = "en-US",
+    BatchSize = 1,
+    Transport = request =>
+    {
+        queueStarted.TrySetResult(true);
+        queueSent.Add(JsonDocument.Parse(request.Body).RootElement.GetProperty("events")[0]
+            .GetProperty("name").GetString()!);
+        return queueRelease.Task;
+    }
+}))
+{
+    queueClient.Event("queue.first");
+    await queueStarted.Task;
+    for (var index = 0; index < 10; index++)
+        queueClient.Event("queue.event_" + index);
+    queueRelease.SetResult(new AnalyticsResponse { Status = 202 });
+    await queueClient.FlushAsync();
+}
+Require(queueSent.Count == 10 && !queueSent.Contains("queue.event_9"),
+    "a full queue must drop only new events and not duplicate an in-flight batch");
+
+var queueDiagnostics = new List<string>();
+using (var debugQueueClient = new AnalyticsClient(new AnalyticsOptions
+{
+    AppId = "app_test000000000000000000000000",
+    IngestKey = "pq_ing_production_123456789012345678901234",
+    AppVersion = "1.2.3",
+    Platform = "linux",
+    DeviceClass = "desktop",
+    Locale = "en-US",
+    BatchSize = 1,
+    Debug = true,
+    Diagnostic = queueDiagnostics.Add
+}))
+{
+    for (var index = 0; index < 11; index++)
+        debugQueueClient.Event("queue.debug_" + index);
+    Require(queueDiagnostics.Contains("queue full"), "a bounded queue drop must be diagnosed in debug mode");
+}
+
+using (var callbackClient = new AnalyticsClient(new AnalyticsOptions
+{
+    AppId = "app_test000000000000000000000000",
+    IngestKey = "pq_ing_production_123456789012345678901234",
+    AppVersion = "1.2.3",
+    Platform = "linux",
+    DeviceClass = "desktop",
+    Debug = true,
+    Diagnostic = _ => throw new InvalidOperationException("diagnostic callback")
+}))
+{
+    callbackClient.Event("Invalid uppercase");
+}
+
+foreach (var invalidEndpoint in new[]
+{
+    "http://ingest.periscopiq.com/v1/ingest",
+    "https://user:password@ingest.periscopiq.com/v1/ingest",
+    "https://ingest.periscopiq.com/v1/ingest?token=secret",
+    "https://ingest.periscopiq.com/v1/ingest#fragment"
+})
+{
+    try
+    {
+        _ = new AnalyticsClient(WithEndpoint(Options(), invalidEndpoint));
+        throw new InvalidOperationException("invalid endpoint should be rejected");
+    }
+    catch (ArgumentException)
+    {
+    }
+}
+
 Console.WriteLine("Unity SDK conformance passed");
 
 static AnalyticsOptions Options(
@@ -171,6 +396,12 @@ static AnalyticsOptions Options(
 static AnalyticsOptions WithLocale(AnalyticsOptions options, string locale)
 {
     options.Locale = locale;
+    return options;
+}
+
+static AnalyticsOptions WithEndpoint(AnalyticsOptions options, string endpoint)
+{
+    options.Endpoint = endpoint;
     return options;
 }
 

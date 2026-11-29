@@ -48,12 +48,12 @@ Options:
 | `Platform`             | Required coarse wire-schema platform value supplied by the app. |
 | `OsMajor`              | Coarse OS major version only; use 0 when unavailable.           |
 | `DeviceClass`          | Required coarse schema device class.                            |
-| `Locale`               | Required BCP 47 locale.                                         |
+| `Locale`               | Optional BCP 47 locale; defaults to the current culture. The SDK retains a valid ISO 3166-1 alpha-2 region (including after a script subtag) and omits the field when no region is available. |
 | `FlushIntervalSeconds` | Optional flush interval from 1 to 600 seconds; defaults to 30.  |
 | `Environment`          | `production` (default), `testflight` or `debug`.                |
 
 - Call FlushAsync on application background and dispose the client at teardown.
-- Set Debug to capture without sending; use environment debug for staging traffic.
+- Set Debug to suppress network sends and enable diagnostics; use environment debug for staging traffic.
 
 ## 4. Public methods
 
@@ -114,10 +114,12 @@ PeriscopIQ wire-schema constants are authoritative:
   value (for example `value("app.launch_time", durationSeconds, { unit: "s" })`). The dashboard
   displays bucketed milliseconds, and does not receive or retain the raw duration.
 - `ts`: unix seconds (integer ≥ 0); a multiple of 60 in `zero_id` mode.
-- Context (`platform`, `osMajor`, `deviceClass`, `appVersion`, `locale`) MUST be supplied by the
-  SDK per the platform it runs on; the SDK MUST NOT fabricate or guess these. The server platform
-  uses `osMajor: 0`, `deviceClass: "other"` and `locale: "und"` as explicit unavailable-value
-  sentinels unless the integrator supplies coarse, non-identifying context.
+- Context (`platform`, `osMajor`, `deviceClass`, `appVersion`) MUST be supplied by the integrator;
+  the SDK MUST NOT fabricate or guess these. Locale defaults to the current culture and is
+  normalized to language plus a valid ISO 3166-1 alpha-2 region, including when a script subtag
+  precedes the region. If no region is available, omit `locale` so the server can use Cloudflare
+  `cf.country`. The server platform uses `osMajor: 0` and `deviceClass: "other"` as explicit
+  unavailable-value sentinels unless the integrator supplies coarse, non-identifying context.
 - Any object or field not listed in the field table MUST be rejected at `configure` / API-call
   time (no silently-dropped unknown keys).
 
@@ -150,7 +152,7 @@ The SDK itself, per `docs/sdk/spec.md` §10, MUST NEVER:
 - set cookies
 - read device identifiers (UDID, IMEI, MAC, Android ID, etc.)
 - use fingerprinting — including device-class or OS-level fingerprinting to disambiguate users
-- send IP-derived data (region, location, network details) — regions come from the edge, not from device data
+- send IP-derived data (region, location, network details) — a valid locale region may be sent; when absent the server may use Cloudflare `cf.country`
 - switch privacy modes on its own (Cohort mode is server-approved per app)
 - retry a batch past the maximum attempt count or silently rewrite a rejected event
 
