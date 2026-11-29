@@ -76,11 +76,16 @@ Require(root.GetProperty("events")[0].GetProperty("params").GetProperty("mode").
 Require(root.GetProperty("events")[2].GetProperty("type").GetString() == "info", "info event must be serialized");
 Require(root.GetProperty("events")[2].GetProperty("value").GetBoolean(), "info boolean must be serialized");
 Require(!sent[0].Body.Contains("cohortHash", StringComparison.Ordinal), "Zero-ID must omit cohort identifiers");
+var currentLocale = System.Globalization.CultureInfo.CurrentCulture.Name;
+Require(
+    new AnalyticsOptions().Locale == (string.IsNullOrEmpty(currentLocale) ? "und" : currentLocale),
+    "default locale must use the current culture or the invariant sentinel");
 
 foreach (var (sourceLocale, expectedLocale) in new[]
 {
     ("en-US-u-mu-celsius", "en-US"),
-    ("es-419", "es")
+    ("es-419", "es"),
+    ("zh-Hans-CN", "zh-CN")
 })
 {
     string localeBody = null;
